@@ -6154,7 +6154,9 @@ function obtenerBaseImponibleFactura(v) {
             const factura = document.getElementById('pago-factura').value;
             const clienteId = document.getElementById('pago-cliente-id').value;
             const vendedorId = document.getElementById('pago-vendedor-id').value;
-            const ventaId = document.getElementById('pago-venta-id').value;
+            const ventaIdRaw = document.getElementById('pago-venta-id').value;
+            const ventaIdEsUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ventaIdRaw);
+            const ventaId = ventaIdEsUuid ? ventaIdRaw : '';
 
             if (!fecha) return alert('Selecciona la fecha del pago.');
             if (!esPersonal && !bancoId) return alert('Selecciona un banco.');
@@ -6213,7 +6215,7 @@ function obtenerBaseImponibleFactura(v) {
                 detalle: `${tipo === 'cobro' ? 'Pago de' : 'Pago a'} ${contraparte} — Factura ${factura || '-'}${restante > 0.01 ? ' (abono)' : ''}`,
                 vendedor_id: vendedorId || null,
                 venta_id: ventaId || null,
-                nota_entrega_id: (!ventaId && tipo === 'cobro') ? id : null,
+                nota_entrega_id: (!ventaId && tipo === 'cobro' && id) ? (/^[0-9a-f]{8}-/i.test(String(id)) ? id : Number(id)) : null,
                 compra_id: tipo === 'pago' ? Number(id) : null,
                 es_personal: esPersonal,
                 cuenta_codigo: cuentaBanco,
