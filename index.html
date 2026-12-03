@@ -7689,7 +7689,7 @@ function obtenerBaseImponibleFactura(v) {
                                 const detBancosEl = document.getElementById('dash-saldo-bancos-det');
                 if (detBancosEl) {
                     detBancosEl.innerHTML = detalleBancos.length
-                        ? detalleBancos.map(b => <div class="flex justify-between gap-2"><span></span><span class="font-mono text-slate-300">Bs. </span></div>).join('')
+                        ? detalleBancos.map(b => `<div class="flex justify-between gap-2"><span>${b.nombre}</span><span class="font-mono text-slate-300">Bs. ${formatNumber(b.saldo)}</span></div>`).join('')
                         : '<span class="text-slate-500">Sin bancos</span>';
                 }
                 setText('dash-cxc-bs', `Bs. ${formatNumber(cxcPendienteBs)}`);
