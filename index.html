@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+﻿ <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -416,7 +416,7 @@
                     <div class="bg-slate-900 border border-cyan-900/40 rounded-2xl p-4 shadow-xl">
                         <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Saldo en bancos</p>
                         <p id="dash-saldo-bancos" class="text-lg font-mono font-bold text-cyan-300">Bs. 0,00</p>
-                        <p id="dash-saldo-bancos-det" class="text-[10px] text-slate-500 mt-1">Calculado desde conciliación</p>
+                        <div id="dash-saldo-bancos-det" class="text-[10px] text-slate-500 mt-1 space-y-0.5">Calculado desde conciliación</div>
                     </div>
                     <div class="bg-slate-900 border border-emerald-900/40 rounded-2xl p-4 shadow-xl">
                         <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">CxC pendientes</p>
@@ -7602,7 +7602,14 @@ function obtenerBaseImponibleFactura(v) {
                 ]);
 
                 const movimientos = movsRes.data || [];
+                const abreviarBanco = (nombre="") => {
+                    const n = String(nombre).toLowerCase();
+                    if (n.includes('venezuela') || n.includes('bdv')) return 'BDV';
+                    if (n.includes('banesco')) return 'BNSC';
+                    return nombre || 'Banco';
+                };
                 let saldoBancos = 0;
+                const detalleBancos = [];
                 (bancosCache || []).forEach(b => {
                     const desde = normalizarFechaYMD(b.fecha_conciliacion);
                     let ing = 0, egr = 0;
@@ -7615,8 +7622,11 @@ function obtenerBaseImponibleFactura(v) {
                         if (m.tipo === 'ingreso') ing += monto;
                         else if (m.tipo === 'egreso') egr += monto;
                     });
-                    saldoBancos += (parseFloat(b.saldo_inicial) || 0) + ing - egr;
+                    const saldo = (parseFloat(b.saldo_inicial) || 0) + ing - egr;
+                    saldoBancos += saldo;
+                    detalleBancos.push({ nombre: abreviarBanco(b.nombre), saldo });
                 });
+
 
                 const pagosCompra = {};
                 const pagosVenta = {};
@@ -7676,7 +7686,12 @@ function obtenerBaseImponibleFactura(v) {
                 const dppBs = dppBaseUsd * 0.09 * tasaActual;
 
                 setText('dash-saldo-bancos', `Bs. ${formatNumber(saldoBancos)}`);
-                setText('dash-saldo-bancos-det', `${(bancosCache || []).length} banco(s) · neto desde conciliación`);
+                                const detBancosEl = document.getElementById('dash-saldo-bancos-det');
+                if (detBancosEl) {
+                    detBancosEl.innerHTML = detalleBancos.length
+                        ? detalleBancos.map(b => <div class="flex justify-between gap-2"><span></span><span class="font-mono text-slate-300">Bs. </span></div>).join('')
+                        : '<span class="text-slate-500">Sin bancos</span>';
+                }
                 setText('dash-cxc-bs', `Bs. ${formatNumber(cxcPendienteBs)}`);
                 setText('dash-cxc-usd', `$${formatNumber(cxcPendienteUsd)}`);
                 setText('dash-cxp-bs', `Bs. ${formatNumber(cxpPendiente)}`);
