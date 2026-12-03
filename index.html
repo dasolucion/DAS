@@ -412,6 +412,34 @@
                     </button>
                 </div>
 
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
+                    <div class="bg-slate-900 border border-cyan-900/40 rounded-2xl p-4 shadow-xl">
+                        <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Saldo en bancos</p>
+                        <p id="dash-saldo-bancos" class="text-lg font-mono font-bold text-cyan-300">Bs. 0,00</p>
+                        <p id="dash-saldo-bancos-det" class="text-[10px] text-slate-500 mt-1">Calculado desde conciliación</p>
+                    </div>
+                    <div class="bg-slate-900 border border-emerald-900/40 rounded-2xl p-4 shadow-xl">
+                        <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">CxC pendientes</p>
+                        <p id="dash-cxc-bs" class="text-lg font-mono font-bold text-emerald-300">Bs. 0,00</p>
+                        <p id="dash-cxc-usd" class="text-[10px] text-slate-500 mt-1">$0.00</p>
+                    </div>
+                    <div class="bg-slate-900 border border-amber-900/40 rounded-2xl p-4 shadow-xl">
+                        <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">CxP pendientes</p>
+                        <p id="dash-cxp-bs" class="text-lg font-mono font-bold text-amber-300">Bs. 0,00</p>
+                        <p id="dash-cxp-det" class="text-[10px] text-slate-500 mt-1">Compras por pagar</p>
+                    </div>
+                    <div class="bg-slate-900 border border-rose-900/40 rounded-2xl p-4 shadow-xl">
+                        <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">IVA mes pasado (CxP)</p>
+                        <p id="dash-iva-mes-pasado" class="text-lg font-mono font-bold text-rose-300">Bs. 0,00</p>
+                        <p id="dash-iva-mes-pasado-det" class="text-[10px] text-slate-500 mt-1">Sin datos</p>
+                    </div>
+                    <div class="bg-slate-900 border border-fuchsia-900/40 rounded-2xl p-4 shadow-xl">
+                        <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">DPP Ley de Pensiones</p>
+                        <p id="dash-dpp-bs" class="text-lg font-mono font-bold text-fuchsia-300">Bs. 0,00</p>
+                        <p id="dash-dpp-det" class="text-[10px] text-slate-500 mt-1">9% · Base $240.00 · Tasa BCV</p>
+                    </div>
+                </div>
+
                 <div class="bg-slate-900 border border-fuchsia-900/50 rounded-2xl overflow-hidden shadow-xl">
                     <h3 class="text-sm font-bold p-5 border-b border-slate-800 text-white flex items-center gap-2">
                         <i class="fa-solid fa-list-check text-fuchsia-400"></i> Próximos Compromisos y Cobros
@@ -572,6 +600,12 @@
                             <label class="block text-xs font-bold text-amber-400 mb-1">Valor Unidad Tributaria (Bs)</label>
                             <input type="number" step="0.01" id="conf-ut" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-sm text-amber-400 outline-none focus:border-amber-500 font-mono font-bold transition" required>
                             <div class="text-[9px] text-slate-500 mt-1 h-3 font-medium">Actualizar según Gaceta Oficial</div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-rose-400 mb-1">DPP - Ley de Pensiones (Base USD)</label>
+                            <input type="number" step="0.01" min="0" id="conf-dpp-base-usd" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-sm text-rose-300 outline-none focus:border-rose-500 font-mono font-bold transition" value="240" required>
+                            <div class="text-[9px] text-slate-500 mt-1 h-3 font-medium">9% sobre esta base, convertido a Bs a tasa BCV del día</div>
                         </div>
 
                         <div>
@@ -2677,7 +2711,8 @@
             ia_activo: false,
             ia_api_key: '',
             ia_modelo: 'gemini-2.5-flash-lite',
-            ia_exigir_aprobacion: true
+            ia_exigir_aprobacion: true,
+            dpp_base_usd: 240
         };
 
         // Bloque de credenciales que viaja a la Edge Function. Nunca se envia
@@ -2864,7 +2899,8 @@
             const empRif = document.getElementById('conf-empresa-rif').value || '';
             const empDir = document.getElementById('conf-empresa-direccion').value || '';
             const empTel = document.getElementById('conf-empresa-telefono').value || '';
-            
+            const dppBaseUsd = Math.max(0, parseFloat(document.getElementById('conf-dpp-base-usd')?.value) || 240);
+
             const payload = { 
                 tasa: nuevaTasa, valor_ut: nuevoUT, ult_fact: nuevaFact, ult_control: nuevoCtrl,
                 empresa_nombre: empNombre, empresa_rif: empRif, empresa_direccion: empDir, empresa_telefono: empTel
@@ -2883,11 +2919,33 @@
                     error = retry.error;
                 }
             }
+
+            let errorDpp = null;
+            if (!error && updated && updated.length > 0) {
+                const { data: cfgData, error: cfgError } = await db.from('configuracion_sistema')
+                    .update({ dpp_base_usd: dppBaseUsd, updated_at: new Date().toISOString() })
+                    .eq('id', 1)
+                    .select();
+                if (cfgError) {
+                    // Compatibilidad: si la columna no existe aún, no bloquea el guardado de parámetros generales.
+                    if (!String(cfgError.message || '').toLowerCase().includes('dpp_base_usd')) {
+                        errorDpp = cfgError;
+                    } else {
+                        console.warn('configuracion_sistema.dpp_base_usd no disponible aún:', cfgError.message);
+                    }
+                } else if (cfgData && cfgData[0]) {
+                    configSistema = { ...configSistema, ...cfgData[0] };
+                } else {
+                    configSistema = { ...configSistema, dpp_base_usd: dppBaseUsd };
+                }
+            }
             
             if (error) {
                 alert("Error al actualizar parámetros: " + error.message);
             } else if (!updated || updated.length === 0) {
                 alert("No se pudo guardar: no se encontró el registro de parámetros. Recargá la página e intentá de nuevo.");
+            } else if (errorDpp) {
+                alert("Parámetros generales guardados, pero no se pudo guardar la base DPP: " + errorDpp.message);
             } else {
                 datosGenerales = { ...datosGenerales, ...updated[0] };
                 datosGenerales.tasa = nuevaTasa;
@@ -2898,8 +2956,10 @@
                 datosGenerales.empresa_rif = empRif;
                 datosGenerales.empresa_direccion = empDir;
                 datosGenerales.empresa_telefono = empTel;
-                
+                configSistema = { ...configSistema, dpp_base_usd: dppBaseUsd };
+
                 actualizarVistasDatosLocales();
+                reflejarConfiguracionSistema();
                 generarCorrelativosVenta();
                 cargarCxC();
                 cargarDashboard();
@@ -2942,6 +3002,8 @@
             set('conf-ia-api-key', configSistema.ia_api_key);
             set('conf-ia-modelo', configSistema.ia_modelo || 'gemini-2.5-flash-lite');
             chk('conf-ia-aprobacion', configSistema.ia_exigir_aprobacion !== false);
+            const dppBase = parseFloat(configSistema.dpp_base_usd);
+            set('conf-dpp-base-usd', Number.isFinite(dppBase) ? dppBase : 240);
             const label = document.getElementById('label-tfhka-activo');
             if (label) label.className = `flex items-center gap-2 text-xs font-bold cursor-pointer ${configSistema.tfhka_activo ? 'text-emerald-400' : 'text-slate-400'}`;
         }
@@ -7330,7 +7392,10 @@ function obtenerBaseImponibleFactura(v) {
             select.innerHTML = '<option value="">Cliente General / Interno</option>';
             if(clientes) clientes.forEach(c => select.innerHTML += `<option value="${c.id}">${c.descripcion}</option>`);
 
-            const { data: tareas, error } = await db.from('tareas').select('*').neq('estado', 'Completada').order('fecha_vencimiento', { ascending: true });
+            const [{ data: tareas, error }, notasCxC] = await Promise.all([
+                db.from('tareas').select('*').neq('estado', 'Completada').order('fecha_vencimiento', { ascending: true }),
+                obtenerCxCNotasPendientes()
+            ]);
             if (error) return console.error(error);
 
             const tbody = document.getElementById('tabla-tareas');
@@ -7353,17 +7418,34 @@ function obtenerBaseImponibleFactura(v) {
                 tbody.innerHTML += `
                     <tr class="hover:bg-slate-800/50 transition border-b border-slate-800">
                         <td class="p-4 font-bold ${colorClass}">${semaforo}</td>
-                        <td class="p-4 font-medium text-white">${nombreCliente}</td>
-                        <td class="p-4 text-slate-400">${t.tipo}</td>
-                        <td class="p-4 text-slate-300 whitespace-pre-wrap">${t.descripcion}</td>
+                        <td class="p-4 font-medium text-white">${escapeHTML(nombreCliente)}</td>
+                        <td class="p-4 text-slate-400">${escapeHTML(t.tipo || '')}</td>
+                        <td class="p-4 text-slate-300 whitespace-pre-wrap">${escapeHTML(t.descripcion || '')}</td>
                         <td class="p-4 font-mono text-slate-400 text-[11px]">${formatearFechaMostrar(t.fecha_vencimiento)}</td>
-                        <td class="p-4"><span class="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-1 rounded-md text-[10px] font-bold">${t.estado}</span></td>
+                        <td class="p-4"><span class="bg-slate-800 text-slate-300 border border-slate-700 px-2 py-1 rounded-md text-[10px] font-bold">${escapeHTML(t.estado || '')}</span></td>
                         <td class="p-4 text-right space-x-2">
                             <button onclick="marcarTareaCompletada('${t.id}')" class="text-emerald-400 hover:text-emerald-300 font-medium px-2" title="Marcar como completada"><i class="fa-solid fa-check"></i></button>
                             <button onclick="eliminarTarea('${t.id}')" class="text-rose-400 hover:text-rose-300 font-medium px-2" title="Eliminar"><i class="fa-solid fa-trash"></i></button>
                         </td>
                     </tr>`;
             });
+
+            (notasCxC || []).forEach(n => {
+                tbody.innerHTML += `
+                    <tr class="hover:bg-slate-800/50 transition border-b border-slate-800 bg-cyan-950/10">
+                        <td class="p-4 font-bold text-cyan-400">🟦 CxC</td>
+                        <td class="p-4 font-medium text-white">${escapeHTML(n.cliente)}</td>
+                        <td class="p-4 text-cyan-400">CxC Nota</td>
+                        <td class="p-4 text-slate-300 whitespace-pre-wrap">Nota ${escapeHTML(n.documento)} pendiente de cobro. Monto: Bs. ${formatNumber(n.pendienteBs)} ($${formatNumber(n.pendienteUsd)})</td>
+                        <td class="p-4 font-mono text-slate-400 text-[11px]">${formatearFechaMostrar(n.fecha)}</td>
+                        <td class="p-4"><span class="bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 px-2 py-1 rounded-md text-[10px] font-bold">Pendiente</span></td>
+                        <td class="p-4 text-right text-slate-500 text-[10px] italic">Gestionar en CxC</td>
+                    </tr>`;
+            });
+
+            if ((!tareas || tareas.length === 0) && (!notasCxC || notasCxC.length === 0)) {
+                tbody.innerHTML = '<tr><td colspan="7" class="p-4 text-center text-slate-500 italic">No hay compromisos ni CxC de notas pendientes.</td></tr>';
+            }
         }
 
         document.getElementById('form-tarea').addEventListener('submit', async (e) => {
@@ -7400,6 +7482,215 @@ function obtenerBaseImponibleFactura(v) {
         // ==========================================
         // DASHBOARD (GRÁFICAS Y COMPROMISOS)
         // ==========================================
+        function escapeHTML(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        async function obtenerCxCNotasPendientes(limit = 0) {
+            try {
+                const [notasRes, clientesRes, pagosRes] = await Promise.all([
+                    db.from('notas_entrega').select('*').eq('cxc', true),
+                    db.from('clientes').select('id, descripcion'),
+                    db.from('banco_movimientos').select('nota_entrega_id, monto').eq('tipo', 'ingreso').not('nota_entrega_id', 'is', null)
+                ]);
+                if (notasRes.error) throw notasRes.error;
+                const mapClientes = {};
+                (clientesRes.data || []).forEach(c => { mapClientes[c.id] = c.descripcion || 'Desconocido'; });
+                const pagosNota = {};
+                (pagosRes.data || []).forEach(p => {
+                    if (p.nota_entrega_id) pagosNota[p.nota_entrega_id] = (pagosNota[p.nota_entrega_id] || 0) + (parseFloat(p.monto) || 0);
+                });
+                const tasaRef = parseFloat(datosGenerales.tasa) || 1;
+                let pendientes = (notasRes.data || []).map(n => {
+                    const totalBs = (parseFloat(n.total_usd) || 0) * tasaRef;
+                    const pendienteBs = Math.max(0, totalBs - (pagosNota[n.id] || 0));
+                    return {
+                        id: n.id,
+                        fecha: n.fecha || n.created_at,
+                        cliente: mapClientes[n.cliente_id] || 'Desconocido',
+                        documento: n.numero_documento || `NOTA-${String(n.id).substring(0, 6).toUpperCase()}`,
+                        pendienteBs,
+                        pendienteUsd: pendienteBs / tasaRef
+                    };
+                }).filter(n => n.pendienteBs > 0.01);
+
+                pendientes.sort((a, b) => String(normalizarFechaYMD(a.fecha) || '').localeCompare(String(normalizarFechaYMD(b.fecha) || '')));
+                if (limit > 0) pendientes = pendientes.slice(0, limit);
+                return pendientes;
+            } catch (e) {
+                console.warn('No se pudieron cargar CxC de notas pendientes:', e);
+                return [];
+            }
+        }
+
+        async function calcularIvaMesAnteriorPendiente() {
+            try {
+                const hoy = new Date();
+                const mesAnterior = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+                const year = mesAnterior.getFullYear();
+                const monthIndex = mesAnterior.getMonth();
+                const inicio = `${year}-${String(monthIndex + 1).padStart(2, '0')}-01`;
+                const finDate = new Date(year, monthIndex + 1, 0);
+                const fin = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(finDate.getDate()).padStart(2, '0')}`;
+
+                const [ventasRes, comprasRes, notasCredito] = await Promise.all([
+                    db.from('ventas').select('fecha, impuestos, retencion_iva_check, retencion_iva_fecha, retencion_iva_monto'),
+                    db.from('compras').select('fecha, impuestos').gte('fecha', inicio).lte('fecha', fin),
+                    traerNC('fecha,iva')
+                ]);
+
+                let ivaVentas = 0;
+                let ivaRetenciones = 0;
+                (ventasRes.data || []).forEach(v => {
+                    const ymdVenta = normalizarFechaYMD(v.fecha);
+                    if (ymdVenta && ymdVenta >= inicio && ymdVenta <= fin) {
+                        ivaVentas += parseFloat(v.impuestos) || 0;
+                    }
+                    if (v.retencion_iva_check) {
+                        const ymdRet = normalizarFechaYMD(v.retencion_iva_fecha || v.fecha);
+                        if (ymdRet && ymdRet >= inicio && ymdRet <= fin) {
+                            const montoRet = parseFloat(v.retencion_iva_monto) || ((parseFloat(v.impuestos) || 0) * 0.75);
+                            ivaRetenciones += montoRet;
+                        }
+                    }
+                });
+
+                (notasCredito || []).forEach(n => {
+                    const ymd = normalizarFechaYMD(n.fecha);
+                    if (ymd && ymd >= inicio && ymd <= fin) {
+                        ivaVentas -= parseFloat(n.iva) || 0;
+                    }
+                });
+
+                let ivaCompras = 0;
+                (comprasRes.data || []).forEach(c => {
+                    ivaCompras += parseFloat(c.impuestos) || 0;
+                });
+
+                const aPagar = ivaVentas - ivaCompras - ivaRetenciones;
+                return {
+                    periodo: `${nombresMeses[monthIndex]} ${year}`,
+                    aPagar,
+                    pendiente: Math.max(0, aPagar),
+                    ivaVentas,
+                    ivaCompras,
+                    ivaRetenciones
+                };
+            } catch (e) {
+                console.warn('No se pudo calcular IVA mes anterior:', e);
+                return { periodo: 'Mes anterior', aPagar: 0, pendiente: 0, ivaVentas: 0, ivaCompras: 0, ivaRetenciones: 0 };
+            }
+        }
+
+        async function cargarResumenDashboardFinanciero() {
+            const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+            try {
+                await cargarBancos();
+                const [movsRes, comprasCxPRes, ventasCxCRes, notasCxCRes, pagosRes, notasCreditoCxC, ivaMesAnterior] = await Promise.all([
+                    db.from('banco_movimientos').select('banco_id, tipo, monto, fecha, es_personal, transferencia_id'),
+                    db.from('compras').select('id, total').eq('cxp', true),
+                    db.from('ventas').select('id, cliente_id, total, impuestos, tasa, cxc, retencion_iva_check, retencion_iva_monto, retencion_islr_check, retencion_islr_monto, retencion_islr').eq('cxc', true),
+                    db.from('notas_entrega').select('id, cliente_id, total_usd, fecha, cxc, numero_documento').eq('cxc', true),
+                    db.from('banco_movimientos').select('venta_id, nota_entrega_id, compra_id, monto, tipo').in('tipo', ['ingreso', 'egreso']),
+                    traerNC('venta_id,total,iva'),
+                    calcularIvaMesAnteriorPendiente()
+                ]);
+
+                const movimientos = movsRes.data || [];
+                let saldoBancos = 0;
+                (bancosCache || []).forEach(b => {
+                    const desde = normalizarFechaYMD(b.fecha_conciliacion);
+                    let ing = 0, egr = 0;
+                    movimientos.forEach(m => {
+                        if (m.es_personal) return;
+                        if (Number(m.banco_id) !== Number(b.id)) return;
+                        const f = normalizarFechaYMD(m.fecha);
+                        if (desde && f && f < desde) return;
+                        const monto = parseFloat(m.monto) || 0;
+                        if (m.tipo === 'ingreso') ing += monto;
+                        else if (m.tipo === 'egreso') egr += monto;
+                    });
+                    saldoBancos += (parseFloat(b.saldo_inicial) || 0) + ing - egr;
+                });
+
+                const pagosCompra = {};
+                const pagosVenta = {};
+                const pagosNota = {};
+                (pagosRes.data || []).forEach(p => {
+                    const monto = parseFloat(p.monto) || 0;
+                    if (p.tipo === 'egreso' && p.compra_id != null) pagosCompra[p.compra_id] = (pagosCompra[p.compra_id] || 0) + monto;
+                    if (p.tipo === 'ingreso' && p.venta_id) pagosVenta[p.venta_id] = (pagosVenta[p.venta_id] || 0) + monto;
+                    if (p.tipo === 'ingreso' && p.nota_entrega_id) pagosNota[p.nota_entrega_id] = (pagosNota[p.nota_entrega_id] || 0) + monto;
+                });
+
+                let cxpPendiente = 0;
+                (comprasCxPRes.data || []).forEach(c => {
+                    const total = parseFloat(c.total) || 0;
+                    const abonado = pagosCompra[c.id] || 0;
+                    cxpPendiente += Math.max(0, total - abonado);
+                });
+
+                const mapNcVenta = {};
+                (notasCreditoCxC || []).forEach(n => {
+                    mapNcVenta[n.venta_id] = mapNcVenta[n.venta_id] || { total: 0, iva: 0 };
+                    mapNcVenta[n.venta_id].total += parseFloat(n.total) || 0;
+                    mapNcVenta[n.venta_id].iva += parseFloat(n.iva) || 0;
+                });
+
+                const { data: clientesCxC } = await db.from('clientes').select('id, contribuyente_especial');
+                const mapClienteEspecial = {};
+                (clientesCxC || []).forEach(c => { mapClienteEspecial[c.id] = !!c.contribuyente_especial; });
+
+                let cxcPendienteBs = 0;
+                let cxcPendienteUsd = 0;
+                (ventasCxCRes.data || []).forEach(v => {
+                    const ivaTotal = parseFloat(v.impuestos) || 0;
+                    let retIva = 0;
+                    if (v.retencion_iva_check) retIva = parseFloat(v.retencion_iva_monto) || (ivaTotal * 0.75);
+                    else if (mapClienteEspecial[v.cliente_id]) retIva = ivaTotal * 0.75;
+                    let islrRetenido = 0;
+                    if (v.retencion_islr_check) islrRetenido = parseFloat(v.retencion_islr_monto) || (parseFloat(v.retencion_islr) || 0);
+                    else islrRetenido = parseFloat(v.retencion_islr) || 0;
+                    const ncVenta = mapNcVenta[v.id] || { total: 0, iva: 0 };
+                    const baseNeta = Math.max(0, (parseFloat(v.total) || 0) - retIva - islrRetenido - ncVenta.total);
+                    const pendiente = Math.max(0, baseNeta - (pagosVenta[v.id] || 0));
+                    const tasaRef = parseFloat(v.tasa) || parseFloat(datosGenerales.tasa) || 1;
+                    cxcPendienteBs += pendiente;
+                    cxcPendienteUsd += pendiente / tasaRef;
+                });
+
+                const tasaActual = parseFloat(datosGenerales.tasa) || 1;
+                (notasCxCRes.data || []).forEach(n => {
+                    const totalBs = (parseFloat(n.total_usd) || 0) * tasaActual;
+                    const pendienteBs = Math.max(0, totalBs - (pagosNota[n.id] || 0));
+                    cxcPendienteBs += pendienteBs;
+                    cxcPendienteUsd += pendienteBs / tasaActual;
+                });
+
+                const dppBaseUsd = Math.max(0, parseFloat(configSistema.dpp_base_usd) || 240);
+                const dppBs = dppBaseUsd * 0.09 * tasaActual;
+
+                setText('dash-saldo-bancos', `Bs. ${formatNumber(saldoBancos)}`);
+                setText('dash-saldo-bancos-det', `${(bancosCache || []).length} banco(s) · neto desde conciliación`);
+                setText('dash-cxc-bs', `Bs. ${formatNumber(cxcPendienteBs)}`);
+                setText('dash-cxc-usd', `$${formatNumber(cxcPendienteUsd)}`);
+                setText('dash-cxp-bs', `Bs. ${formatNumber(cxpPendiente)}`);
+                setText('dash-cxp-det', 'Compras marcadas como CxP');
+                setText('dash-iva-mes-pasado', `Bs. ${formatNumber(ivaMesAnterior.pendiente)}`);
+                setText('dash-iva-mes-pasado-det', `${ivaMesAnterior.periodo} · A pagar: Bs. ${formatNumber(ivaMesAnterior.aPagar)}`);
+                setText('dash-dpp-bs', `Bs. ${formatNumber(dppBs)}`);
+                setText('dash-dpp-det', `9% · Base $${formatNumber(dppBaseUsd)} · Tasa BCV ${formatNumber(tasaActual)}`);
+            } catch (e) {
+                console.error('Error resumen financiero dashboard:', e);
+                setText('dash-saldo-bancos-det', 'No se pudo calcular el resumen financiero');
+            }
+        }
+
         async function cargarDashboard() {
             document.getElementById('dash-year').innerText = new Date().getFullYear();
             
@@ -7520,30 +7811,63 @@ function obtenerBaseImponibleFactura(v) {
 
             } catch (e) { console.error("Error gráficas", e); }
 
-            const { data: tareas, error } = await db.from('tareas')
-                .select('*, clientes(descripcion)')
-                .neq('estado', 'Completada')
-                .order('fecha_vencimiento', { ascending: true })
-                .limit(10);
+            await cargarResumenDashboardFinanciero();
 
-            if (!error) {
+            try {
+                const { data: tareas, error } = await db.from('tareas')
+                    .select('*, clientes(descripcion)')
+                    .neq('estado', 'Completada')
+                    .order('fecha_vencimiento', { ascending: true })
+                    .limit(10);
+                const notasCxC = await obtenerCxCNotasPendientes(10);
+
                 const tbody = document.getElementById('tabla-dashboard-compromisos');
                 tbody.innerHTML = '';
-                if (!tareas || tareas.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-slate-500 italic">No hay compromisos pendientes.</td></tr>';
-                    return;
+                const filas = [];
+
+                if (!error && tareas) {
+                    tareas.forEach(t => {
+                        filas.push({
+                            fecha: normalizarFechaYMD(t.fecha_vencimiento) || '9999-12-31',
+                            vencimiento: formatearFechaMostrar(t.fecha_vencimiento),
+                            cliente: t.clientes ? t.clientes.descripcion : 'General',
+                            tipo: t.tipo || 'Compromiso',
+                            descripcion: t.descripcion || ''
+                        });
+                    });
                 }
-                tareas.forEach(t => {
-                    const fecha = formatearFechaMostrar(t.fecha_vencimiento);
-                    const cliente = t.clientes ? t.clientes.descripcion : 'General';
-                    tbody.innerHTML += `
-                        <tr class="hover:bg-slate-800/50 transition border-b border-slate-800">
-                            <td class="p-4 font-mono text-fuchsia-400 font-bold">${fecha}</td>
-                            <td class="p-4 text-white">${cliente}</td>
-                            <td class="p-4"><span class="bg-slate-800 px-2 py-1 rounded text-[10px]">${t.tipo}</span></td>
-                            <td class="p-4 text-slate-300">${t.descripcion}</td>
-                        </tr>`;
+
+                notasCxC.forEach(n => {
+                    filas.push({
+                        fecha: normalizarFechaYMD(n.fecha) || '9999-12-31',
+                        vencimiento: formatearFechaMostrar(n.fecha),
+                        cliente: n.cliente || 'Desconocido',
+                        tipo: 'CxC Nota',
+                        descripcion: `Nota ${n.documento} pendiente: Bs. ${formatNumber(n.pendienteBs)} ($${formatNumber(n.pendienteUsd)})`
+                    });
                 });
+
+                filas.sort((a, b) => a.fecha.localeCompare(b.fecha));
+                const top = filas.slice(0, 10);
+
+                if (top.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-slate-500 italic">No hay compromisos ni CxC de notas pendientes.</td></tr>';
+                } else {
+                    top.forEach(f => {
+                        const tipoBadge = f.tipo === 'CxC Nota'
+                            ? '<span class="bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 px-2 py-1 rounded text-[10px] font-bold">CxC Nota</span>'
+                            : `<span class="bg-slate-800 px-2 py-1 rounded text-[10px]">${escapeHTML(f.tipo)}</span>`;
+                        tbody.innerHTML += `
+                            <tr class="hover:bg-slate-800/50 transition border-b border-slate-800">
+                                <td class="p-4 font-mono text-fuchsia-400 font-bold">${f.vencimiento}</td>
+                                <td class="p-4 text-white">${escapeHTML(f.cliente)}</td>
+                                <td class="p-4">${tipoBadge}</td>
+                                <td class="p-4 text-slate-300">${escapeHTML(f.descripcion)}</td>
+                            </tr>`;
+                    });
+                }
+            } catch (e) {
+                console.error('Error compromisos dashboard', e);
             }
         }
 
