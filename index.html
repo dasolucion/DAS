@@ -4449,7 +4449,7 @@
                     const { error: errTarea } = await db.from('tareas').insert([{
                         cliente_id: clienteId,
                         tipo: 'Cobro',
-                        descripcion: `Cobrar Nota ID: ${notaId.substring(0, 6).toUpperCase()}`,
+                        descripcion: `Cobrar Nota ID: ${String(notaId).substring(0, 6).toUpperCase()}`,
                         fecha_vencimiento: fechaVenc.toISOString().split('T')[0],
                         estado: 'Pendiente'
                     }]);
